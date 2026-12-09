@@ -27,7 +27,7 @@ void keyboard_post_init_user(void) {
     gpio_write_pin_low(HAPTICS_PIN);
 }
 
-void housekeeping_task_user(void) {
+static void haptic_task(void) {
     if (haptic_on && (int32_t)(timer_read32() - haptic_off_at) >= 0) {
         gpio_write_pin_low(HAPTICS_PIN);
         haptic_on = false;
@@ -36,6 +36,21 @@ void housekeeping_task_user(void) {
 
 void digitizer_force_click_changed(bool pressed, uint8_t buttons) {
     haptic_pulse(pressed ? HAPTIC_PRESS_MS : HAPTIC_RELEASE_MS);
+}
+#endif
+
+#ifdef PAVONIS_DEBUG_REPORT
+void pavonis_debug_report_task(void); // macos_debug/debug_report.c
+#endif
+
+#if (defined(DIGITIZER_FORCE_CLICK) && defined(PAVONIS_HAPTIC_MOTOR)) || defined(PAVONIS_DEBUG_REPORT)
+void housekeeping_task_user(void) {
+#    if defined(DIGITIZER_FORCE_CLICK) && defined(PAVONIS_HAPTIC_MOTOR)
+    haptic_task();
+#    endif
+#    ifdef PAVONIS_DEBUG_REPORT
+    pavonis_debug_report_task();
+#    endif
 }
 #endif
 

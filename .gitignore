@@ -1,5 +1,13 @@
+# Build directories
 build/*.uf2
+.build/
+
 .qmk_firmware/
 *.uf2
 !stock/*.uf2
-.build/
+
+# Logging
+logs/
+
+# Python
+__pycache__/
