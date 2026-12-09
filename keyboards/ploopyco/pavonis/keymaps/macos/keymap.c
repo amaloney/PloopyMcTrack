@@ -39,38 +39,31 @@ void digitizer_force_click_changed(bool pressed, uint8_t buttons) {
 }
 #endif
 
-extern uint8_t extract_mod_bits(uint16_t code);
-
-// tap_code16 presses the modifier and the arrow 1 ms apart, which macOS let
-// through to the app (word jump) instead of matching the Spaces hotkey.
-// Press it the way a person would: modifier first, then the key.
-static void tap_swipe_shortcut(uint16_t keycode) {
-    const uint8_t mods = extract_mod_bits(keycode);
-    register_mods(mods);
-    wait_ms(DIGITIZER_SWIPE_MOD_LEAD_MS);
-    tap_code(QK_MODS_GET_BASIC_KEYCODE(keycode));
-    wait_ms(DIGITIZER_SWIPE_MOD_LEAD_MS);
-    unregister_mods(mods);
-}
-
-// The engine's swipe gestures fire macOS keyboard shortcuts. It only
-// calls this in mouse mode, and Windows and Linux switch the pad to the
-// Precision Touchpad protocol, so no OS check is needed here. Gating on
-// detected_host_os() silenced every swipe whenever detection misread the
-// Mac, e.g. through a KVM switch.
+// The engine's swipe gestures fire macOS keyboard shortcuts. On Windows
+// and Linux the pad switches to the native Precision Touchpad protocol
+// and the OS does its own gestures; if it ever falls back to mouse mode
+// there, stay quiet, because Ctrl+arrow means "jump by word" on those
+// systems rather than "switch desktop".
 void digitizer_swipe_action(digitizer_swipe_dir_t dir) {
+    switch (detected_host_os()) {
+        case OS_WINDOWS:
+        case OS_LINUX:
+            return;
+        default:
+            break;
+    }
     switch (dir) {
         case DIGITIZER_SWIPE_DIR_RIGHT:
-            tap_swipe_shortcut(DIGITIZER_SWIPE_RIGHT_KC);
+            tap_code16(DIGITIZER_SWIPE_RIGHT_KC);
             break;
         case DIGITIZER_SWIPE_DIR_LEFT:
-            tap_swipe_shortcut(DIGITIZER_SWIPE_LEFT_KC);
+            tap_code16(DIGITIZER_SWIPE_LEFT_KC);
             break;
         case DIGITIZER_SWIPE_DIR_DOWN:
-            tap_swipe_shortcut(DIGITIZER_SWIPE_DOWN_KC);
+            tap_code16(DIGITIZER_SWIPE_DOWN_KC);
             break;
         case DIGITIZER_SWIPE_DIR_UP:
-            tap_swipe_shortcut(DIGITIZER_SWIPE_UP_KC);
+            tap_code16(DIGITIZER_SWIPE_UP_KC);
             break;
     }
 }
