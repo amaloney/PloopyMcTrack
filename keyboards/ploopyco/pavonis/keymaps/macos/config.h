@@ -26,6 +26,12 @@
  * ------------------------------------------------------------------- */
 #define MAXTOUCH_BOOTLOADER_GESTURE
 
+/* KVM switching: once Linux or Windows asks for Precision Touchpad mode,
+ * nothing switches the pad back to mouse mode, so macOS (which never
+ * asks) gets reports it ignores. Soft-reset on re-enumeration so every
+ * new host starts from mouse mode. */
+#define OS_DETECTION_KEYBOARD_RESET
+
 /* ---------------------------------------------------------------------
  * Sensor (maXTouch) settings
  * ------------------------------------------------------------------- */
@@ -81,19 +87,27 @@
  * Tapping
  * ------------------------------------------------------------------- */
 
-/* How long a motionless finger may rest on the pad and still count as
- * a tap (needs patches/0001-tap-hold-window.patch). The engine's 150 ms
- * rejected normal taps. Logged one-finger taps on the Pavonis held the
- * pad for 120-210 ms in one session and 380-640 ms in another, partly
- * because the sensor reports a 40-60 ms fade on lift. Any movement
- * beyond the tap distance still turns the touch into pointing at once,
- * so this only decides what a still finger means when it lifts.
- * Click latency after lift stays at the engine's 150 ms. */
-#define DIGITIZER_MOUSE_TAP_HOLD_MS 500
+/* Tap timing and travel copy libinput 1.32 (src/evdev-mt-touchpad-tap.c),
+ * so taps feel the same as on the Linux desktop this pad is also used
+ * with: a tap is under 180 ms and under 1.3 mm of straight-line travel
+ * (patches/0008). 1 mm = 100 sensor units. */
+#define DIGITIZER_MOUSE_TAP_DETECTION_TIMEOUT 180 /* also: after a tap, how long a re-touch may wait to drag or double-tap */
+#define DIGITIZER_MOUSE_TAP_HOLD_MS 180           /* libinput DEFAULT_TAP_TIMEOUT_PERIOD */
+#define DIGITIZER_MOUSE_TAP_DISTANCE 130          /* libinput DEFAULT_TAP_MOVE_THRESHOLD, 1.3 mm */
+#define DIGITIZER_MOUSE_RETAP_HOLD_MS 180         /* re-touch held this long after a tap = drag, as libinput */
+#define DIGITIZER_MOUSE_TAP_SALVAGE_MS 180        /* two-finger taps: same window as one finger */
 
-/* Two-finger tap window, judged at lift from when the pair formed
- * (engine default 400). A logged 515 ms two-finger tap was missed. */
-#define DIGITIZER_MOUSE_TAP_SALVAGE_MS 550
+/* Drag lock, libinput's timeout mode (GNOME "tap-and-drag-lock"): after
+ * lifting during a tap-and-drag the button stays held this long; touch
+ * again to keep dragging, or tap to drop. libinput
+ * DEFAULT_DRAGLOCK_TIMEOUT_PERIOD. 0 = drop on lift. */
+#define DIGITIZER_DRAG_LOCK_MS 300
+
+/* A re-touch shorter than this, or starting within RELIFT_MS of the
+ * previous gesture's lift, is sensor lift-off flicker, not a tap
+ * (patches/0007). */
+#define DIGITIZER_MOUSE_TAP_MIN_MS 30
+#define DIGITIZER_MOUSE_RELIFT_MS 80
 
 /* ---------------------------------------------------------------------
  * Force click (needs patches/0002-force-click.patch)
@@ -107,15 +121,19 @@
  * There is no force sensor: the firmware compares the touch signal,
  * which rises as a pressed fingertip flattens, against your light-touch
  * level, which it learns from ordinary pointing.
+ *
+ * Off: the Linux desktop has no press-to-click, and with it on, pressure
+ * changes while pointing clicked and started selections. Taps and
+ * tap-and-drag do the clicking, as on Linux. Uncomment to bring it back.
  * ------------------------------------------------------------------- */
-#define DIGITIZER_FORCE_CLICK
+// #define DIGITIZER_FORCE_CLICK
 
 /* THE click force, like Apple's Light / Medium / Firm setting: how far
  * above your light touch (in %) a press must go to click. Lower = lighter
  * click. Chosen by replaying five gesture logs (~130 touches) through a
  * simulation of the detector: 21/21 deliberate presses at 28 and 30, 0
  * false clicks; at 26, light touches started to click. */
-#define DIGITIZER_FORCE_CLICK_PCT 28
+#define DIGITIZER_FORCE_CLICK_PCT 80
 
 /* Floor for the learned light-touch level. In use it settles a little
  * below the true light touch (lift-off fades count as light samples):
@@ -170,6 +188,11 @@
  *   up:         Mission Control (Ctrl+Up)
  *   down:       App Exposé (Ctrl+Down)
  * ------------------------------------------------------------------- */
+/* Swipe shortcuts are pressed like a person would: modifier, a pause, the
+ * key held for TAP_CODE_DELAY, a pause, then modifier up. Sent back-to-back
+ * (1 ms apart) macOS passed Ctrl+arrow to the app instead of Spaces. */
+#define TAP_CODE_DELAY 30
+#define DIGITIZER_SWIPE_MOD_LEAD_MS 30
 #define DIGITIZER_SWIPE_LEFT_KC C(KC_RGHT)
 #define DIGITIZER_SWIPE_RIGHT_KC C(KC_LEFT)
 #define DIGITIZER_SWIPE_UP_KC C(KC_UP)
