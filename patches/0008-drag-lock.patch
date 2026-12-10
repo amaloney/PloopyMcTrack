@@ -1,0 +1,88 @@
+diff --git a/quantum/digitizer_mouse_fallback.c b/quantum/digitizer_mouse_fallback.c
+index c3cef7411e..252672d839 100644
+--- a/quantum/digitizer_mouse_fallback.c
++++ b/quantum/digitizer_mouse_fallback.c
+@@ -46,6 +46,14 @@ static inline uint32_t fb_elapsed32(uint32_t t) {
+ #        define DIGITIZER_MOUSE_RETAP_HOLD_MS 250
+ #    endif
+ 
++/* Drag lock, as libinput's timeout mode: lifting during a tap-and-drag
++ * keeps the button held this long, so the finger can reposition and
++ * carry on. A touch inside it resumes the drag; a quick tap on that
++ * touch drops it. 0 = off (release on lift). */
++#    ifndef DIGITIZER_DRAG_LOCK_MS
++#        define DIGITIZER_DRAG_LOCK_MS 0
++#    endif
++
+ /* Two-finger tap judged at lift: window measured from when the PAIR
+  * formed (not the first finger), so a staggered second finger still
+  * right-clicks. Wider than the one-finger window, like Apple. */
+@@ -553,7 +561,7 @@ __attribute__((weak)) void digitizer_force_click_changed(bool pressed, uint8_t b
+ __attribute__((weak)) uint8_t maxtouch_contact_amp[DIGITIZER_CONTACT_COUNT] = {0};
+ 
+ // The gesture detection state machine will transition between these states.
+-typedef enum { None, Down, MoveScroll, Tapped, DoubleTapped, Drag, Swipe, Finished } State;
++typedef enum { None, Down, MoveScroll, Tapped, DoubleTapped, Drag, Swipe, Finished, DragWait } State;
+ 
+ static State state           = None;
+ static int   tap_count       = 0;
+@@ -579,6 +587,9 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+     static int      contact_start_y    = 0;
+     static int      tap_contacts       = 0;
+     static int      last_contacts      = 0;
++    static uint32_t drag_wait_t        = 0; /* drag lock: when the dragging finger lifted */
++    static uint32_t relock_t           = 0; /* drag lock: when a touch resumed the drag; 0 = can no longer be a dropping tap */
++    static uint16_t relock_x = 0, relock_y = 0;
+     static bool     oe_init = false;
+     static uint32_t oe_seen_downs = 0;
+     static uint32_t oe_t_last = 0;
+@@ -964,14 +975,40 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+             }
+             break;
+         }
++        case DragWait: {
++            oe_init = false; /* as in None: the resumed touch starts the pointer filter afresh */
++            if (contacts > 0) {
++                state    = Drag;
++                relock_t = timer_read32() | 1;
++                relock_x = x;
++                relock_y = y;
++                if (digitizer_gesture_trace) uprintf("DLK resume after %lu ms\n", fb_elapsed32(drag_wait_t));
++            } else if (fb_elapsed32(drag_wait_t) > DIGITIZER_DRAG_LOCK_MS) {
++                state = None;
++                if (digitizer_gesture_trace) uprintf("DLK timeout -> drop\n");
++            }
++            break;
++        }
+         case Drag:
+         case MoveScroll: {
+             /* a second finger arriving after the Down state has passed
+              * must still count toward the tap-at-lift judgement */
+             tap_contacts = MAX(contacts, tap_contacts);
++            /* a resumed drag that moves or stays down is no longer a dropping tap */
++            if (relock_t != 0 && contacts > 0 && (fb_elapsed32(relock_t) > DIGITIZER_MOUSE_TAP_DETECTION_TIMEOUT || abs((int)x - relock_x) > DIGITIZER_MOUSE_TAP_DISTANCE || abs((int)y - relock_y) > DIGITIZER_MOUSE_TAP_DISTANCE)) {
++                relock_t = 0;
++            }
+             if (contacts == 0) {
+                 const State prior = state;
+                 state             = None;
++                if (prior == Drag && DIGITIZER_DRAG_LOCK_MS > 0 && relock_t == 0) {
++                    state       = DragWait;
++                    drag_wait_t = timer_read32();
++                    if (digitizer_gesture_trace) uprintf("DLK lift -> hold %d ms\n", DIGITIZER_DRAG_LOCK_MS);
++                } else if (prior == Drag && relock_t != 0) {
++                    if (digitizer_gesture_trace) uprintf("DLK tap -> drop\n");
++                }
++                relock_t = 0;
+                 /* coast only engages when the fingers left MID-MOTION:
+                  * a gesture that stopped before lifting has a stale last
+                  * click and must leave no momentum */
+@@ -1665,7 +1702,7 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+             tap_time = timer_read32();
+         }
+     }
+-    const bool button_pressed = tap || (state == Drag);
++    const bool button_pressed = tap || (state == Drag) || (state == DragWait);
+ #    ifdef DIGITIZER_FORCE_CLICK
+     if (fc_pressed) mouse_report.buttons |= fc_buttons;
+ #    endif
