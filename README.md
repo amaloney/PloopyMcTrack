@@ -41,6 +41,9 @@ fallback for macOS. This repo adds the Pavonis-specific keymap and tuning, plus 
   clicked. This patch also logs why a three-finger gesture didn't swipe.
 - `0008-drag-lock`: during a tap-and-drag, lift and touch again within 600 ms to keep dragging, as with libinput's
   drag lock.
+- `0009-swipe-centroid`: three-finger swipes are measured on the centre of all the fingers, from when the swipe begins.
+  They used to follow whichever finger the sensor listed first, which changes mid-swipe, so swipes fired the wrong way
+  or not at all.
 
 Every value in the tuning was set from gesture logs recorded on a real Pavonis, not guessed. The comments in `config.h`
 give the measurements.

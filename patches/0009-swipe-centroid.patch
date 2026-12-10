@@ -1,0 +1,58 @@
+diff --git a/quantum/digitizer_mouse_fallback.c b/quantum/digitizer_mouse_fallback.c
+index 252672d839..f6df49f7d0 100644
+--- a/quantum/digitizer_mouse_fallback.c
++++ b/quantum/digitizer_mouse_fallback.c
+@@ -906,6 +906,18 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+     }
+     const bool seldrag_live = seldrag;
+ 
++    /* Swipe travel is measured on the CENTROID of all fingers, from when
++     * the swipe began. The tracked x/y follow whichever finger holds the
++     * first slot, and the sensor reassigns slots while three fingers
++     * move: logged swipes "travelled" -12000 units in one report, firing
++     * instantly or never. A finger joining or leaving shifts the
++     * centroid; that jump moves the start point too, so it never counts
++     * as travel. */
++    static bool     sw_started = false;
++    static int      sw_start_cx = 0, sw_start_cy = 0, sw_last_cx = 0, sw_last_cy = 0, sw_n = 0;
++    static uint32_t sw_t0 = 0;
++    if (state != Swipe) sw_started = false;
++
+     switch (state) {
+         case None: {
+             oe_init   = false;
+@@ -1577,13 +1589,30 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+             break;
+         }
+         case Swipe: {
+-            const int32_t distance_x = x - contact_start_x;
+-            const int32_t distance_y = y - contact_start_y;
++            if (contacts > 0) {
++                const int cx = cx_sum / contacts;
++                const int cy = cy_sum / contacts;
++                if (!sw_started) {
++                    sw_started  = true;
++                    sw_start_cx = cx;
++                    sw_start_cy = cy;
++                    sw_t0       = timer_read32();
++                } else if (contacts != sw_n) {
++                    sw_start_cx += cx - sw_last_cx;
++                    sw_start_cy += cy - sw_last_cy;
++                }
++                sw_last_cx = cx;
++                sw_last_cy = cy;
++                sw_n       = contacts;
++            }
++            const int32_t  distance_x = sw_last_cx - sw_start_cx;
++            const int32_t  distance_y = sw_last_cy - sw_start_cy;
++            const uint32_t sw_elapsed = fb_elapsed32(sw_t0);
+             if (contacts == 0) {
+                 if (digitizer_gesture_trace) uprintf("SWIPE miss lift dx=%ld dy=%ld need=%d within=%d\n", (long)distance_x, (long)distance_y, DIGITIZER_MOUSE_SWIPE_DISTANCE, DIGITIZER_MOUSE_SWIPE_THRESHOLD);
+                 state = None;
+-            } else if (duration > DIGITIZER_MOUSE_SWIPE_TIMEOUT) {
+-                if (digitizer_gesture_trace) uprintf("SWIPE miss timeout dx=%ld dy=%ld dur=%lu\n", (long)distance_x, (long)distance_y, duration);
++            } else if (sw_elapsed > DIGITIZER_MOUSE_SWIPE_TIMEOUT) {
++                if (digitizer_gesture_trace) uprintf("SWIPE miss timeout dx=%ld dy=%ld dur=%lu\n", (long)distance_x, (long)distance_y, sw_elapsed);
+                 state = MoveScroll;
+             } else if (force_digitizer_send_mouse_reports || digitizer_send_mouse_reports) {
+                 if (distance_x > DIGITIZER_MOUSE_SWIPE_DISTANCE && abs(distance_y) < DIGITIZER_MOUSE_SWIPE_THRESHOLD) {
