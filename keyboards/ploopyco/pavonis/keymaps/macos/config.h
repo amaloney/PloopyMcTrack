@@ -184,6 +184,15 @@
  * passed Ctrl+arrow to the app (word jump) instead of to Spaces. */
 #define TAP_CODE_DELAY 30
 #define DIGITIZER_SWIPE_MOD_LEAD_MS 30
+/* Two-finger page swipe (patches/0010), matching Linux and Windows
+ * browsers: fingers right = back, fingers left = forward. Sideways
+ * travel of 12 mm within 500 ms, at least twice the vertical travel;
+ * slower sideways movement still scrolls. Cmd+arrow is back/forward in
+ * Safari, Chrome and Firefox, but in a focused text field it moves the
+ * cursor to the start/end of the line; Cmd+[ / Cmd+] avoid that. */
+#define DIGITIZER_PAGE_SWIPE_DISTANCE 1200
+#define DIGITIZER_PAGE_SWIPE_RIGHT_KC G(KC_LEFT)
+#define DIGITIZER_PAGE_SWIPE_LEFT_KC G(KC_RGHT)
 #define DIGITIZER_SWIPE_LEFT_KC C(KC_RGHT)
 #define DIGITIZER_SWIPE_RIGHT_KC C(KC_LEFT)
 #define DIGITIZER_SWIPE_UP_KC C(KC_UP)

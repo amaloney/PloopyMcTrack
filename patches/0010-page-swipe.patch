@@ -1,0 +1,117 @@
+diff --git a/quantum/digitizer_mouse_fallback.c b/quantum/digitizer_mouse_fallback.c
+index 139e72f254..f9750c799d 100644
+--- a/quantum/digitizer_mouse_fallback.c
++++ b/quantum/digitizer_mouse_fallback.c
+@@ -203,6 +203,22 @@ static inline uint32_t fb_elapsed32(uint32_t t) {
+ #    ifndef DIGITIZER_TWO_EVIDENCE_UNITS
+ #        define DIGITIZER_TWO_EVIDENCE_UNITS 50
+ #    endif
++/* Two-finger page swipe (back/forward), as Linux and Windows browsers do
++ * with a sideways two-finger swipe. A pair whose travel stays at least
++ * PAGE_SWIPE_RATIO times more sideways than vertical and covers
++ * PAGE_SWIPE_DISTANCE within PAGE_SWIPE_WINDOW_MS fires once, and that
++ * gesture scrolls no further. Scroll is held back while it could still
++ * become one; vertical travel, a pinch or the window running out hands
++ * the gesture back to scrolling. 0 = off. */
++#    ifndef DIGITIZER_PAGE_SWIPE_DISTANCE
++#        define DIGITIZER_PAGE_SWIPE_DISTANCE 0
++#    endif
++#    ifndef DIGITIZER_PAGE_SWIPE_WINDOW_MS
++#        define DIGITIZER_PAGE_SWIPE_WINDOW_MS 500
++#    endif
++#    ifndef DIGITIZER_PAGE_SWIPE_RATIO
++#        define DIGITIZER_PAGE_SWIPE_RATIO 2
++#    endif
+ /* Zoom when gap change beats centroid travel by this ratio, expressed
+  * as a fraction to keep it in integers: 3/2 sits above every scroll
+  * measured (max 1.00) and below every clear zoom (min 1.35). */
+@@ -359,6 +375,9 @@ uint16_t digitizer_scroll_interval_ms = DIGITIZER_SCROLL_INTERVAL_MS;
+ uint16_t digitizer_pinch_in_kc  = DIGITIZER_PINCH_IN_KC;
+ uint16_t digitizer_pinch_out_kc = DIGITIZER_PINCH_OUT_KC;
+ 
++// Page swipe dispatch: nothing by default, the keymap picks the keys.
++__attribute__((weak)) void digitizer_page_swipe_action(digitizer_swipe_dir_t dir) {}
++
+ // Swipe dispatch, keymap-overridable (see digitizer_mouse_fallback.h).
+ __attribute__((weak)) void digitizer_swipe_action(digitizer_swipe_dir_t dir) {
+     switch (dir) {
+@@ -612,6 +631,10 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+     enum { TWO_UNDECIDED = 0, TWO_SCROLL, TWO_ZOOM };
+     static uint8_t  two_class  = TWO_UNDECIDED;
+     static int      cls_travel = 0; /* centroid travel while still undecided */
++    enum { PG_ARMED = 0, PG_OFF, PG_FIRED };
++    static uint8_t  pg_state = PG_OFF;   /* page swipe for this gesture */
++    static uint32_t pg_t0    = 0;        /* when the pair formed; 0 = not yet */
++    static int      pg_dx = 0, pg_dy = 0; /* pair centroid travel since then */
+     static int      scr_dir_v  = 0; /* established scroll direction, for the anti-backlash guard */
+     static int      scr_dir_h  = 0;
+     static int      scr_rev_v  = 0; /* consecutive ticks running against scr_dir_* */
+@@ -940,6 +963,9 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+                 pinch_lock         = false;
+                 two_class          = TWO_UNDECIDED;
+                 cls_travel         = 0;
++                pg_state           = DIGITIZER_PAGE_SWIPE_DISTANCE > 0 ? PG_ARMED : PG_OFF;
++                pg_t0              = 0;
++                pg_dx = pg_dy      = 0;
+                 scr_dir_v          = 0;
+                 scr_dir_h          = 0;
+                 scr_rev_v          = 0;
+@@ -1388,11 +1414,43 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+                         coast_v16v   = 0;
+                     }
+                 }
++                if (pg_state == PG_ARMED) {
++                    if (contacts > 2 || two_class == TWO_ZOOM) {
++                        pg_state = PG_OFF;
++                    } else if (contacts == 2 || pg_t0 != 0) {
++                        /* a pair that briefly merges into one contact keeps
++                         * going: the count change resyncs sc_cx, so the
++                         * centroid jump adds no travel */
++                        if (pg_t0 == 0) pg_t0 = timer_read32() | 1;
++                        const int step_x = cx - sc_cx;
++                        const int step_y = cy - sc_cy;
++                        if (abs(step_x) <= DIGITIZER_MOUSE_TELEPORT_UNITS && abs(step_y) <= DIGITIZER_MOUSE_TELEPORT_UNITS) {
++                            pg_dx += step_x;
++                            pg_dy += step_y;
++                        }
++                        const bool sideways = abs(pg_dx) >= DIGITIZER_PAGE_SWIPE_RATIO * abs(pg_dy);
++                        if (!sideways && abs(pg_dy) >= DIGITIZER_TWO_EVIDENCE_UNITS) {
++                            pg_state = PG_OFF; /* a vertical scroll */
++                        } else if (fb_elapsed32(pg_t0) > DIGITIZER_PAGE_SWIPE_WINDOW_MS) {
++                            pg_state = PG_OFF; /* a slow sideways scroll */
++                            if (digitizer_gesture_trace) uprintf("PAGE miss slow dx=%d dy=%d\n", pg_dx, pg_dy);
++                        } else if (sideways && abs(pg_dx) >= DIGITIZER_PAGE_SWIPE_DISTANCE) {
++                            pg_state = PG_FIRED;
++                            coast_v16h = coast_v16v = 0;
++                            if (digitizer_gesture_trace) uprintf("PAGE %s dx=%d dy=%d t=%lu\n", pg_dx > 0 ? "right" : "left", pg_dx, pg_dy, fb_elapsed32(pg_t0));
++                            if (force_digitizer_send_mouse_reports || digitizer_send_mouse_reports) {
++                                digitizer_page_swipe_action(pg_dx > 0 ? DIGITIZER_SWIPE_DIR_RIGHT : DIGITIZER_SWIPE_DIR_LEFT);
++                            }
++                        }
++                    }
++                }
+                 /* Withhold scroll until a two-finger gesture has been
+                  * classified: emitting even one click first is what let a
+                  * zoom start out as a scroll. Nothing is lost, the travel
+-                 * is still accumulated below on the very next report. */
+-                if (!scr_anch && !pinch_lock && !(contacts == 2 && two_class == TWO_UNDECIDED)) {
++                 * is still accumulated below on the very next report.
++                 * Likewise while it could still be a page swipe, and for
++                 * the rest of one that fired. */
++                if (!scr_anch && !pinch_lock && !(contacts == 2 && two_class == TWO_UNDECIDED) && pg_state == PG_OFF) {
+                     const int sdx = cx - sc_cx;
+                     const int sdy = cy - sc_cy;
+                     float     sg  = 1.0f;
+diff --git a/quantum/digitizer_mouse_fallback.h b/quantum/digitizer_mouse_fallback.h
+index 842dc82d21..22e55d6546 100644
+--- a/quantum/digitizer_mouse_fallback.h
++++ b/quantum/digitizer_mouse_fallback.h
+@@ -15,6 +15,8 @@ extern bool                    force_digitizer_send_mouse_reports;
+  * actions elsewhere, e.g. VIA-assignable spare matrix positions. */
+ typedef enum { DIGITIZER_SWIPE_DIR_RIGHT, DIGITIZER_SWIPE_DIR_LEFT, DIGITIZER_SWIPE_DIR_DOWN, DIGITIZER_SWIPE_DIR_UP } digitizer_swipe_dir_t;
+ void digitizer_swipe_action(digitizer_swipe_dir_t dir);
++/* Two-finger horizontal page swipe (DIGITIZER_PAGE_SWIPE_DISTANCE > 0); dir is the way the fingers moved. */
++void digitizer_page_swipe_action(digitizer_swipe_dir_t dir);
+ 
+ __attribute__((weak)) void digitizer_update_mouse_report(report_digitizer_t *report);
+ __attribute__((weak)) bool digitizer_update_gesture_state(void);

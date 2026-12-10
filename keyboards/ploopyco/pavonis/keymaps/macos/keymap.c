@@ -70,20 +70,30 @@ static void tap_swipe_shortcut(uint16_t keycode) {
     unregister_mods(mods);
 }
 
-// The engine's swipe gestures fire macOS keyboard shortcuts. On Windows
-// and Linux the pad switches to the native Precision Touchpad protocol
-// and the OS does its own gestures; if it ever falls back to mouse mode
-// there, stay quiet, because Ctrl+arrow means "jump by word" on those
-// systems rather than "switch desktop".
-void digitizer_swipe_action(digitizer_swipe_dir_t dir) {
+// Swipes fire macOS keyboard shortcuts. On Windows and Linux the pad
+// switches to the native Precision Touchpad protocol and the OS does its
+// own gestures; if it ever falls back to mouse mode there, stay quiet,
+// because these shortcuts mean other things on those systems.
+static bool host_takes_mac_shortcuts(void) {
     switch (detected_host_os()) {
         case OS_WINDOWS:
         case OS_LINUX:
             if (digitizer_gesture_trace) uprintf("SWIPE dropped: host detected as linux/windows\n");
-            return;
+            return false;
         default:
-            break;
+            return true;
     }
+}
+
+// Two fingers sideways: back/forward, as browsers do on Linux and Windows.
+void digitizer_page_swipe_action(digitizer_swipe_dir_t dir) {
+    if (!host_takes_mac_shortcuts()) return;
+    tap_swipe_shortcut(dir == DIGITIZER_SWIPE_DIR_RIGHT ? DIGITIZER_PAGE_SWIPE_RIGHT_KC : DIGITIZER_PAGE_SWIPE_LEFT_KC);
+}
+
+// Three fingers: switch desktop (Space), as GNOME does.
+void digitizer_swipe_action(digitizer_swipe_dir_t dir) {
+    if (!host_takes_mac_shortcuts()) return;
     switch (dir) {
         case DIGITIZER_SWIPE_DIR_RIGHT:
             tap_swipe_shortcut(DIGITIZER_SWIPE_RIGHT_KC);

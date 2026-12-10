@@ -44,6 +44,8 @@ fallback for macOS. This repo adds the Pavonis-specific keymap and tuning, plus 
 - `0009-swipe-centroid`: three-finger swipes are measured on the centre of all the fingers, from when the swipe begins.
   They used to follow whichever finger the sensor listed first, which changes mid-swipe, so swipes fired the wrong way
   or not at all. A third finger stamped 1 ms before the gesture's start no longer cancels the swipe.
+- `0010-page-swipe`: a quick sideways two-finger swipe goes back or forward a page (Cmd+← / Cmd+→), as browsers do on
+  Linux and Windows. Slower sideways movement still scrolls.
 
 Every value in the tuning was set from gesture logs recorded on a real Pavonis, not guessed. The comments in `config.h`
 give the measurements.
@@ -60,6 +62,7 @@ give the measurements.
 | Scroll acceleration           | none                                | slow = precise, fast = up to 4× further, like a MacBook      |
 | Scroll direction              | macOS setting                       | natural, like a MacBook                                      |
 | Two-finger tap right-click    | needs both fingers to land together | judged at lift, tolerant of staggered fingers                |
+| Two-finger swipe left/right   | —                                   | back / forward a page, as on Linux and Windows               |
 | Three-finger swipe left/right | —                                   | switch Space                                                 |
 | Three-finger swipe up/down    | —                                   | Mission Control / App Exposé                                 |
 | Pinch                         | —                                   | zoom in/out (Cmd + / Cmd −)                                  |
@@ -130,6 +133,7 @@ Use the same five-finger gesture, then drag [`stock/ploopyco_pavonis_default.uf2
 | Three-finger tap              | middle click                          |
 | Tap, then touch and hold      | drag; lift and touch within 0.6 s to keep dragging, tap to drop |
 | Two-finger drag               | scroll; flick for momentum            |
+| Two-finger swipe right/left   | back / forward a page (Cmd+← / Cmd+→)  |
 | Two-finger pinch              | zoom (Cmd + / Cmd −)                  |
 | Three-finger swipe left/right | next/previous Space                   |
 | Three-finger swipe up         | Mission Control                       |
@@ -181,7 +185,8 @@ The diagnostic build, `macos_debug`, is the normal firmware with two extra kinds
 
 - **Gesture log:** each touch, tap judgement and press (`TAPJ ...`, `FRC press ... light=..`), so you can see each
   touch's light level and your press levels. Three-finger gestures log `SWIPE gate` (whether the third finger counted),
-  then either `SWIPE left/right/up/down`, or `SWIPE miss` with the distance travelled.
+  then either `SWIPE left/right/up/down`, or `SWIPE miss` with the distance travelled. Two-finger page swipes log
+  `PAGE left/right`, or `PAGE miss slow` when the sideways movement was too slow and became a scroll.
 - **Host state (`DBG` lines):** USB state, which OS the pad thinks it's plugged into, and whether it's sending mouse
   reports (`mode=mouse`, what macOS needs) or Precision Touchpad reports (`mode=ptp`, which macOS ignores). A line is
   written whenever any of these changes, and again every 10 seconds.
