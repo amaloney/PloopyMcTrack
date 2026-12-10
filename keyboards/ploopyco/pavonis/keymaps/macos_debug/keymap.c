@@ -62,7 +62,7 @@ static host_state_t read_host_state(void) {
 }
 
 static void print_host_state(const char *tag, host_state_t state) {
-    uprintf("DBG %s up=%lu usb=%s os=%s mode=%s trace=%d\n", tag, (unsigned long)timer_read32(), usb_state_name(state.usb_state), host_os_name(state.host_os), state.mouse_mode ? "mouse" : "ptp", (int)state.gesture_trace);
+    uprintf("DBG %s up=%lu usb=%s os=%s mode=%s trace=%d built=\"" __DATE__ " " __TIME__ "\"\n", tag, (unsigned long)timer_read32(), usb_state_name(state.usb_state), host_os_name(state.host_os), state.mouse_mode ? "mouse" : "ptp", (int)state.gesture_trace);
 }
 
 void pavonis_debug_report_task(void) {
@@ -85,4 +85,25 @@ void pavonis_debug_report_task(void) {
     reported_once = true;
     last_state    = state;
     last_print_t  = timer_read32();
+}
+
+// What actually reaches the host. The gesture trace only shows the engine's
+// decisions, so a click or shortcut macOS received could not be told apart
+// from one it invented. rules.mk wraps the two send functions with
+// --wrap, which catches every source: gestures, force press, drag, mousekeys.
+void __real_host_mouse_send(report_mouse_t *report);
+void __real_host_keyboard_send(report_keyboard_t *report);
+
+void __wrap_host_mouse_send(report_mouse_t *report) {
+    static uint8_t last_buttons = 0;
+    if (report->buttons != last_buttons) {
+        uprintf("HID btn 0x%02X->0x%02X t=%lu\n", last_buttons, report->buttons, (unsigned long)timer_read32());
+        last_buttons = report->buttons;
+    }
+    __real_host_mouse_send(report);
+}
+
+void __wrap_host_keyboard_send(report_keyboard_t *report) {
+    uprintf("HID key mods=0x%02X keys=%02X %02X %02X %02X %02X %02X t=%lu\n", report->mods, report->keys[0], report->keys[1], report->keys[2], report->keys[3], report->keys[4], report->keys[5], (unsigned long)timer_read32());
+    __real_host_keyboard_send(report);
 }
