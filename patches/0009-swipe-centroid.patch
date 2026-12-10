@@ -1,8 +1,22 @@
 diff --git a/quantum/digitizer_mouse_fallback.c b/quantum/digitizer_mouse_fallback.c
-index 252672d839..f6df49f7d0 100644
+index 252672d839..139e72f254 100644
 --- a/quantum/digitizer_mouse_fallback.c
 +++ b/quantum/digitizer_mouse_fallback.c
-@@ -906,6 +906,18 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+@@ -872,8 +872,11 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+     /* A real three-finger swipe has its third finger down near the
+      * GESTURE start; a phantom third contact materializes mid-scroll
+      * (measured: noise-conjured swipes firing Spaces during long
+-     * two-finger scrolls). Judge swipe intent by arrival time. */
+-    const bool tri_from_start = tri_t != 0 && (uint32_t)(tri_t - (uint32_t)contact_start_time) < 200;
++     * two-finger scrolls). Judge swipe intent by arrival time. Signed:
++     * tri_t carries a |1 bit and contact_start_time restarts as fingers
++     * land, so the third finger can stamp 1 ms "before" the start; the
++     * unsigned difference made that ~49 days and dropped the swipe. */
++    const bool tri_from_start = tri_t != 0 && (int32_t)(tri_t - (uint32_t)contact_start_time) < 200;
+     if (digitizer_gesture_trace) {
+         /* Why three fingers did or didn't become a swipe: one line per gesture. */
+         static bool swipe_gate_logged = false;
+@@ -906,6 +909,18 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
      }
      const bool seldrag_live = seldrag;
  
@@ -21,7 +35,7 @@ index 252672d839..f6df49f7d0 100644
      switch (state) {
          case None: {
              oe_init   = false;
-@@ -1577,13 +1589,30 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+@@ -1577,13 +1592,30 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
              break;
          }
          case Swipe: {

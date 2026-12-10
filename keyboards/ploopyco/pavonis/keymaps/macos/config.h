@@ -179,6 +179,11 @@
  *   up:         Mission Control (Ctrl+Up)
  *   down:       App Exposé (Ctrl+Down)
  * ------------------------------------------------------------------- */
+/* Shortcuts are pressed like a person would: Ctrl, a pause, the arrow
+ * held for TAP_CODE_DELAY, a pause, then Ctrl up. Sent 1 ms apart, macOS
+ * passed Ctrl+arrow to the app (word jump) instead of to Spaces. */
+#define TAP_CODE_DELAY 30
+#define DIGITIZER_SWIPE_MOD_LEAD_MS 30
 #define DIGITIZER_SWIPE_LEFT_KC C(KC_RGHT)
 #define DIGITIZER_SWIPE_RIGHT_KC C(KC_LEFT)
 #define DIGITIZER_SWIPE_UP_KC C(KC_UP)

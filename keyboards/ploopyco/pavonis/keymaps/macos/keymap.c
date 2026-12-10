@@ -56,6 +56,20 @@ void housekeeping_task_user(void) {
 }
 #endif
 
+extern uint8_t extract_mod_bits(uint16_t code); // quantum.c, not in a header
+
+// tap_code16 presses the modifier and the arrow 1 ms apart, and macOS let
+// that through to the app (word jump) instead of matching the Spaces
+// hotkey. Press it the way a person would: modifier first, then the key.
+static void tap_swipe_shortcut(uint16_t keycode) {
+    const uint8_t mods = extract_mod_bits(keycode);
+    register_mods(mods);
+    wait_ms(DIGITIZER_SWIPE_MOD_LEAD_MS);
+    tap_code(QK_MODS_GET_BASIC_KEYCODE(keycode));
+    wait_ms(DIGITIZER_SWIPE_MOD_LEAD_MS);
+    unregister_mods(mods);
+}
+
 // The engine's swipe gestures fire macOS keyboard shortcuts. On Windows
 // and Linux the pad switches to the native Precision Touchpad protocol
 // and the OS does its own gestures; if it ever falls back to mouse mode
@@ -72,16 +86,16 @@ void digitizer_swipe_action(digitizer_swipe_dir_t dir) {
     }
     switch (dir) {
         case DIGITIZER_SWIPE_DIR_RIGHT:
-            tap_code16(DIGITIZER_SWIPE_RIGHT_KC);
+            tap_swipe_shortcut(DIGITIZER_SWIPE_RIGHT_KC);
             break;
         case DIGITIZER_SWIPE_DIR_LEFT:
-            tap_code16(DIGITIZER_SWIPE_LEFT_KC);
+            tap_swipe_shortcut(DIGITIZER_SWIPE_LEFT_KC);
             break;
         case DIGITIZER_SWIPE_DIR_DOWN:
-            tap_code16(DIGITIZER_SWIPE_DOWN_KC);
+            tap_swipe_shortcut(DIGITIZER_SWIPE_DOWN_KC);
             break;
         case DIGITIZER_SWIPE_DIR_UP:
-            tap_code16(DIGITIZER_SWIPE_UP_KC);
+            tap_swipe_shortcut(DIGITIZER_SWIPE_UP_KC);
             break;
     }
 }
