@@ -55,11 +55,22 @@ pointer_apps() {
 # Settings that change what the same reports do on screen: tracking speed
 # scales the pointer, natural scrolling flips the wheel, scroll scaling sets
 # wheel speed, and the double-click threshold decides whether two taps join.
+#
+# A setting never changed in System Settings has no stored value and macOS uses
+# its default, so it prints as "default". Natural scrolling's default is spelled
+# out, because it's on, and on top of the firmware's own natural scrolling that
+# reverses the direction.
 mac_settings() {
-    local setting apps
+    local setting apps value
     for setting in com.apple.mouse.scaling com.apple.swipescrolldirection com.apple.scrollwheel.scaling \
         com.apple.mouse.doubleClickThreshold; do
-        echo "#   $setting = $(defaults read -g "$setting" 2>/dev/null || echo unset)"
+        if ! value="$(defaults read -g "$setting" 2>/dev/null)"; then
+            case "$setting" in
+                com.apple.swipescrolldirection) value="default (natural scrolling on)" ;;
+                *) value="default" ;;
+            esac
+        fi
+        echo "#   $setting = $value"
     done
     apps="$(pointer_apps || true)"
     echo "#   input apps running: ${apps:-none}"
