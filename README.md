@@ -36,6 +36,11 @@ fallback for macOS. This repo adds the Pavonis-specific keymap and tuning, plus 
   started, so "held longer than X" checks fired at once.
 - `0005-bootloader-hold`: the five-finger reboot needs a 1.5 s hold, so a resting hand can't trigger it by accident.
 - `0006-scroll-acceleration`: faster finger movement scrolls further and coasts longer, like an Apple trackpad.
+- `0007-touch-relative-press-and-swipe-trace`: press-to-click measures each touch against its own light level, not
+  one learned for the whole session. That level got stuck below a normal touch, so lifting a finger after pointing
+  clicked. This patch also logs why a three-finger gesture didn't swipe.
+- `0008-drag-lock`: during a tap-and-drag, lift and touch again within 600 ms to keep dragging, as with libinput's
+  drag lock.
 
 Every value in the tuning was set from gesture logs recorded on a real Pavonis, not guessed. The comments in `config.h`
 give the measurements.
@@ -69,17 +74,19 @@ Press-to-click is a normal click, not Force Touch: macOS takes pressure only fro
 ## Press-to-click
 
 There is no force sensor in the Pavonis. What it can measure is how strongly each finger registers: a pressed fingertip
-flattens against the glass and the signal rises. The firmware learns your light-touch level from ordinary pointing, so
-it adapts to your fingers, dry or damp skin, and grounding. A press that goes clearly above that level while your finger
-is nearly still is a click. It works like a Mac trackpad's click setting:
+flattens against the glass and the signal rises. Each touch measures its own light level once the finger has settled
+(after 150 ms), so it adapts to your fingers, dry or damp skin, grounding, and the USB hub it's plugged into. A press
+that rises clearly above that level while your finger is nearly still is a click. It works like a Mac trackpad's click
+setting:
 
-- **One threshold** decides light vs firm: `DIGITIZER_FORCE_CLICK_PCT` (default 28, meaning 28% above your light touch).
-  Lower it for a lighter click.
+- **One threshold** decides light vs firm: `DIGITIZER_FORCE_CLICK_PCT` (default 28, meaning 28% above the touch's own
+  light level). Lower it for a lighter click.
+- **Land, then press.** A finger that comes down hard and stays hard sets the reference at that level, so it doesn't
+  click. Press after the finger is down.
 - **Once pressed, it holds.** Keep the finger down and move to drag or select, even at lighter pressure. It lets go when
   you ease back to a light touch or lift.
 - **One finger only.** Two fingers landing for a scroll register as stronger than one, so two-finger touches never
   press-click. Use a two-finger tap to right-click.
-- Right after you plug it in, point around lightly for a few seconds so it can learn your light touch.
 
 The Pavonis can be fitted with an optional vibration motor. If yours has one, uncomment `PAVONIS_HAPTIC_MOTOR` in
 `config.h` to feel a buzz on press and release.
@@ -118,7 +125,7 @@ Use the same five-finger gesture, then drag [`stock/ploopyco_pavonis_default.uf2
 | One-finger tap                | left click                            |
 | Two-finger tap                | right click                           |
 | Three-finger tap              | middle click                          |
-| Tap, then touch and hold      | drag (release to drop)                |
+| Tap, then touch and hold      | drag; lift and touch within 0.6 s to keep dragging, tap to drop |
 | Two-finger drag               | scroll; flick for momentum            |
 | Two-finger pinch              | zoom (Cmd + / Cmd −)                  |
 | Three-finger swipe left/right | next/previous Space                   |
@@ -141,6 +148,7 @@ on each setting. The ones you're most likely to change:
 | `DIGITIZER_SCROLL_DIVISOR`          | 27          | slow scrolling too fast → raise, too slow → lower                |
 | `DIGITIZER_SCROLL_ACCEL_MAX`        | 4           | fast flicks go too far → lower; not far enough → raise (1 = off) |
 | `DIGITIZER_COAST_FRICTION_PER_MS`   | 3           | momentum runs too long → raise                                   |
+| `DIGITIZER_DRAG_LOCK_MS`            | 600         | drag drops before you touch again → raise; drops too late → lower |
 | `DIGITIZER_MOUSE_SWIPE_DISTANCE`    | 300         | swipes fire by accident → raise                                  |
 | `MXT_GAIN`                          | 11 (Ploopy) | dry fingers miss, or two fingers read as one → raise by 1–2      |
 
@@ -168,8 +176,9 @@ publishes it as a release.
 
 The diagnostic build, `macos_debug`, is the normal firmware with two extra kinds of log output:
 
-- **Gesture log:** each touch, tap judgement and press (`TAPJ ...`, `FRC press ... light=..`), so you can see your own
-  light-touch and press levels.
+- **Gesture log:** each touch, tap judgement and press (`TAPJ ...`, `FRC press ... light=..`), so you can see each
+  touch's light level and your press levels. Three-finger gestures log `SWIPE gate` (whether the third finger counted),
+  then either `SWIPE left/right/up/down`, or `SWIPE miss` with the distance travelled.
 - **Host state (`DBG` lines):** USB state, which OS the pad thinks it's plugged into, and whether it's sending mouse
   reports (`mode=mouse`, what macOS needs) or Precision Touchpad reports (`mode=ptp`, which macOS ignores). A line is
   written whenever any of these changes, and again every 10 seconds.
@@ -178,6 +187,9 @@ The diagnostic build, `macos_debug`, is the normal firmware with two extra kinds
 
 Build it with `./build.sh macos_debug` (on any machine with Docker) to get `build/ploopyco_pavonis_macos_debug.uf2`, then
 flash it as in [Install](#install).
+
+`./build.sh macos_debug_noclick` builds the same thing with press-to-click turned off. Use it to check whether a problem
+depends on press-to-click: record the same gestures on both builds and compare the logs.
 
 #### 2. Record a log on the Mac
 
@@ -211,6 +223,13 @@ On Linux or Windows, run the same reader directly: `pip install hidapi`, then `p
 - **`# disconnected`, then `# connected`, with `up=` starting again near 0:** a KVM switch or replug made the pad
   soft-reset, which is normal. Each new host then starts in mouse mode. If `up=` keeps counting instead, the pad didn't
   reset.
+- **Swipe did nothing:**
+  - no `SWIPE gate`: the pad never saw three fingers held for 40 ms;
+  - `SWIPE gate ... from_start=0`: the third finger arrived more than 200 ms after the others;
+  - `SWIPE miss lift` or `SWIPE miss timeout`: the fingers didn't travel `need=` units within `within=` of a straight
+    line;
+  - `SWIPE dropped`: the pad thinks the host is Linux or Windows;
+  - `SWIPE left/right/up/down`, but the Mac didn't switch: macOS ignored the shortcut.
 - **`os=` is wrong:** OS detection misread the host. This is common through KVM switches. Three-finger swipes are
   turned off when the pad thinks the host is Linux or Windows.
 - **`# console found but could not be opened`:** another app, such as QMK Toolbox, has the console open. Quit it.

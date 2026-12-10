@@ -7,6 +7,8 @@
 #include QMK_KEYBOARD_H
 #include "digitizer_mouse_fallback.h"
 
+extern bool digitizer_gesture_trace; // digitizer_mouse_fallback.c: console gesture log on/off
+
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {{{KC_NO}}};
 
 #if defined(DIGITIZER_FORCE_CLICK) && defined(PAVONIS_HAPTIC_MOTOR)
@@ -63,6 +65,7 @@ void digitizer_swipe_action(digitizer_swipe_dir_t dir) {
     switch (detected_host_os()) {
         case OS_WINDOWS:
         case OS_LINUX:
+            if (digitizer_gesture_trace) uprintf("SWIPE dropped: host detected as linux/windows\n");
             return;
         default:
             break;

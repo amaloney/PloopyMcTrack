@@ -101,6 +101,14 @@
  * (engine default 400). A logged 515 ms two-finger tap was missed. */
 #define DIGITIZER_MOUSE_TAP_SALVAGE_MS 550
 
+/* Drag lock (patches/0008): after lifting during a tap-and-drag the
+ * button stays held this long; touch again to keep dragging, or tap to
+ * drop. A logged session of lift-and-continue attempts re-touched 154,
+ * 160, 287 and 318 ms after lifting; libinput's 300 ms missed the last.
+ * The cost: a drag you meant to end drops this long after the lift.
+ * 0 = drop on lift. */
+#define DIGITIZER_DRAG_LOCK_MS 600
+
 /* ---------------------------------------------------------------------
  * Force click (needs patches/0002-force-click.patch)
  *
@@ -111,24 +119,19 @@
  * haptic motor (PAVONIS_HAPTIC_MOTOR below) you also feel a buzz.
  *
  * There is no force sensor: the firmware compares the touch signal,
- * which rises as a pressed fingertip flattens, against your light-touch
- * level, which it learns from ordinary pointing.
+ * which rises as a pressed fingertip flattens, against the level the
+ * same touch had once it settled (patches/0007). Land, then push: a
+ * press in the first 150 ms of a touch is not detected.
  * ------------------------------------------------------------------- */
 #define DIGITIZER_FORCE_CLICK
 
 /* THE click force, like Apple's Light / Medium / Firm setting: how far
- * above your light touch (in %) a press must go to click. Lower = lighter
- * click. Chosen by replaying five gesture logs (~130 touches) through a
- * simulation of the detector: 21/21 deliberate presses at 28 and 30, 0
- * false clicks; at 26, light touches started to click. */
+ * above this touch's light level (in %) a press must go to click. Lower
+ * = lighter click. Replaying a log of ordinary pointing taken through a
+ * Thunderbolt hub (touches reading 51-84): brief peaks reached 1.37x
+ * the touch's level but none held above 1.25x for the 40 ms a click
+ * needs. */
 #define DIGITIZER_FORCE_CLICK_PCT 28
-
-/* Floor for the learned light-touch level. In use it settles a little
- * below the true light touch (lift-off fades count as light samples):
- * measured 33-35 in a session that felt right. The floor keeps the
- * click threshold from ever sinking into light-touch territory
- * (32 x 1.28 = 41). */
-#define DIGITIZER_FORCE_LIGHT_MIN 32.0f
 
 /* Optional vibration motor (not fitted on every Pavonis). Uncomment to
  * get a buzz on force press and release. The motor is a small ERM that

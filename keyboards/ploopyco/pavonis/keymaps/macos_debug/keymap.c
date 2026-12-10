@@ -51,7 +51,6 @@ typedef struct {
 } host_state_t;
 
 extern bool digitizer_send_mouse_reports;
-extern bool digitizer_gesture_trace;
 
 static host_state_t read_host_state(void) {
     return (host_state_t){
