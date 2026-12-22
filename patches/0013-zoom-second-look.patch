@@ -1,0 +1,45 @@
+diff --git a/quantum/digitizer_mouse_fallback.c b/quantum/digitizer_mouse_fallback.c
+index f753f01..2525166 100644
+--- a/quantum/digitizer_mouse_fallback.c
++++ b/quantum/digitizer_mouse_fallback.c
+@@ -668,6 +668,7 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+     static int      pinch_gap  = 0; /* pair gap on the previous report */
+     static int      pinch_acc  = 0; /* accumulated gap change */
+     static bool     pinch_lock = false; /* gesture committed to zooming */
++    static bool     zoom_stepped = false; /* a zoom step was sent: the verdict is final */
+     static int      prev_n     = 0; /* contact count on the previous report */
+     static int      sc_cx = 0, sc_cy = 0; /* previous scroll centroid */
+     static int      sc_n = 0;             /* finger count it was valid for */
+@@ -985,6 +986,7 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+                 scr_lift           = false;
+                 pinch_acc          = 0;
+                 pinch_lock         = false;
++                zoom_stepped       = false;
+                 two_class          = TWO_UNDECIDED;
+                 cls_travel         = 0;
+                 pg_state           = DIGITIZER_PAGE_SWIPE_DISTANCE > 0 ? PG_ARMED : PG_OFF;
+@@ -1388,6 +1390,24 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+                                 }
+                             }
+                         }
++                        /* Second look before the first zoom step. When one finger
++                         * of a sideways flick starts late (logged at the pad's
++                         * side), the gap changes first and the verdict reads zoom;
++                         * by the first step the pair as a whole has moved as far
++                         * as the gap. In a real pinch it has not, not even with
++                         * one finger held still (half as far). */
++                        if (two_class == TWO_ZOOM && !zoom_stepped && abs(pinch_acc) > DIGITIZER_PINCH_STEP_UNITS) {
++                            const int   net_x = pg_dx + cx - sc_cx;
++                            const int   net_y = pg_dy + cy - sc_cy;
++                            const float net   = sqrtf((float)net_x * net_x + (float)net_y * net_y);
++                            if ((float)(abs(pinch_acc) * DIGITIZER_ZOOM_RATIO_DEN) <= net * DIGITIZER_ZOOM_RATIO_NUM) {
++                                two_class  = TWO_SCROLL;
++                                pinch_lock = false;
++                                if (digitizer_gesture_trace) uprintf("GCLS zoom->scrl pacc=%d net=%d\n", pinch_acc, (int)net);
++                            } else {
++                                zoom_stepped = true;
++                            }
++                        }
+                         if (two_class == TWO_ZOOM) {
+                             while (pinch_acc > DIGITIZER_PINCH_STEP_UNITS) {
+                                 tap_code16(digitizer_pinch_in_kc);

@@ -1,0 +1,150 @@
+diff --git a/quantum/digitizer_mouse_fallback.c b/quantum/digitizer_mouse_fallback.c
+index 100322a..f753f01 100644
+--- a/quantum/digitizer_mouse_fallback.c
++++ b/quantum/digitizer_mouse_fallback.c
+@@ -204,18 +204,36 @@ static inline uint32_t fb_elapsed32(uint32_t t) {
+ #        define DIGITIZER_TWO_EVIDENCE_UNITS 50
+ #    endif
+ /* Two-finger page swipe (back/forward), as Linux and Windows browsers do
+- * with a sideways two-finger swipe. A pair whose travel stays at least
+- * PAGE_SWIPE_RATIO times more sideways than vertical and covers
+- * PAGE_SWIPE_DISTANCE within PAGE_SWIPE_WINDOW_MS fires once, and that
+- * gesture scrolls no further. Scroll is held back while it could still
+- * become one; vertical travel, a pinch or the window running out hands
+- * the gesture back to scrolling. 0 = off. */
++ * with a sideways two-finger swipe. The pair fires once, and scrolls no
++ * further, when within PAGE_SWIPE_WINDOW_MS of landing it has travelled
++ * PAGE_SWIPE_DISTANCE, at least PAGE_SWIPE_RATIO times more sideways than
++ * vertical, and is moving at PAGE_SWIPE_SPEED (units/s). 0 = off.
++ *
++ * Speed is what separates a swipe from a sideways scroll: a mouse is
++ * never told whether the page can scroll sideways. Logged on a Pavonis,
++ * sideways scrolls peaked at 8000-10200 units/s and page flicks at
++ * 32000-119000. Nothing is held back while deciding, so a sideways
++ * scroll starts at once.
++ *
++ * The hand swings back after a flick and can brush the pad: logged
++ * brushes landed 58-143 ms after the lift, deliberate opposite swipes
++ * 290 ms or more. An opposite flick within PAGE_SWIPE_RETURN_MS is
++ * ignored, or it would undo the page change. */
+ #    ifndef DIGITIZER_PAGE_SWIPE_DISTANCE
+ #        define DIGITIZER_PAGE_SWIPE_DISTANCE 0
+ #    endif
+ #    ifndef DIGITIZER_PAGE_SWIPE_WINDOW_MS
+ #        define DIGITIZER_PAGE_SWIPE_WINDOW_MS 500
+ #    endif
++#    ifndef DIGITIZER_PAGE_SWIPE_SPEED
++#        define DIGITIZER_PAGE_SWIPE_SPEED 20000.0f
++#    endif
++#    ifndef DIGITIZER_PAGE_SWIPE_TAU_MS
++#        define DIGITIZER_PAGE_SWIPE_TAU_MS 20.0f /* smoothing of the speed; whole flicks last 28-300 ms */
++#    endif
++#    ifndef DIGITIZER_PAGE_SWIPE_RETURN_MS
++#        define DIGITIZER_PAGE_SWIPE_RETURN_MS 180
++#    endif
+ #    ifndef DIGITIZER_PAGE_SWIPE_RATIO
+ #        define DIGITIZER_PAGE_SWIPE_RATIO 2
+ #    endif
+@@ -636,6 +654,10 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+     static uint8_t  pg_state = PG_OFF;   /* page swipe for this gesture */
+     static uint32_t pg_t0    = 0;        /* when the pair formed; 0 = not yet */
+     static int      pg_dx = 0, pg_dy = 0; /* pair centroid travel since then */
++    static float    pg_speed = 0.0f;      /* smoothed sideways centroid speed, units/s, signed */
++    static uint32_t pg_t_last = 0;        /* time of the previous centroid change */
++    static uint32_t pg_lift_t = 0;        /* when the last page swipe's fingers lifted; 0 = none yet */
++    static bool     pg_last_right = false, pg_quick = false, pg_returned = false; /* its direction; this touch landed right after it; this touch was the hand returning */
+     static int      scr_dir_v  = 0; /* established scroll direction, for the anti-backlash guard */
+     static int      scr_dir_h  = 0;
+     static int      scr_rev_v  = 0; /* consecutive ticks running against scr_dir_* */
+@@ -968,6 +990,9 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+                 pg_state           = DIGITIZER_PAGE_SWIPE_DISTANCE > 0 ? PG_ARMED : PG_OFF;
+                 pg_t0              = 0;
+                 pg_dx = pg_dy      = 0;
++                pg_speed           = 0.0f;
++                pg_returned        = false;
++                pg_quick           = pg_lift_t != 0 && fb_elapsed32(pg_lift_t) < DIGITIZER_PAGE_SWIPE_RETURN_MS;
+                 scr_dir_v          = 0;
+                 scr_dir_h          = 0;
+                 scr_rev_v          = 0;
+@@ -1045,6 +1070,7 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+             if (contacts == 0) {
+                 const State prior = state;
+                 state             = None;
++                if (pg_state == PG_FIRED && !pg_returned) pg_lift_t = timer_read32() | 1;
+                 if (prior == Drag && DIGITIZER_DRAG_LOCK_MS > 0 && relock_t == 0) {
+                     state       = DragWait;
+                     drag_wait_t = timer_read32();
+@@ -1417,32 +1443,37 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+                         coast_v16v   = 0;
+                     }
+                 }
+-                if (pg_state == PG_ARMED) {
+-                    if (contacts > 2 || two_class == TWO_ZOOM) {
++                /* a pair that briefly merges into one contact keeps going: the
++                 * count change resyncs sc_cx, so the centroid jump adds no travel */
++                if (contacts == 2 && pg_t0 == 0) pg_t0 = pg_t_last = timer_read32() | 1;
++                if (pg_t0 != 0) {
++                    const int step_x = cx - sc_cx;
++                    const int step_y = cy - sc_cy;
++                    if ((step_x || step_y) && abs(step_x) <= DIGITIZER_MOUSE_TELEPORT_UNITS && abs(step_y) <= DIGITIZER_MOUSE_TELEPORT_UNITS) {
++                        pg_dx += step_x;
++                        pg_dy += step_y;
++                        pg_speed = pg_speed * expf(-(float)fb_elapsed32(pg_t_last) / DIGITIZER_PAGE_SWIPE_TAU_MS) + (float)step_x * 1000.0f / DIGITIZER_PAGE_SWIPE_TAU_MS;
++                        pg_t_last = timer_read32();
++                    }
++                }
++                if (pg_state == PG_ARMED && pg_t0 != 0) {
++                    if (contacts > 2 || fb_elapsed32(pg_t0) > DIGITIZER_PAGE_SWIPE_WINDOW_MS) {
+                         pg_state = PG_OFF;
+-                    } else if (contacts == 2 || pg_t0 != 0) {
+-                        /* a pair that briefly merges into one contact keeps
+-                         * going: the count change resyncs sc_cx, so the
+-                         * centroid jump adds no travel */
+-                        if (pg_t0 == 0) pg_t0 = timer_read32() | 1;
+-                        const int step_x = cx - sc_cx;
+-                        const int step_y = cy - sc_cy;
+-                        if (abs(step_x) <= DIGITIZER_MOUSE_TELEPORT_UNITS && abs(step_y) <= DIGITIZER_MOUSE_TELEPORT_UNITS) {
+-                            pg_dx += step_x;
+-                            pg_dy += step_y;
+-                        }
+-                        const bool sideways = abs(pg_dx) >= DIGITIZER_PAGE_SWIPE_RATIO * abs(pg_dy);
+-                        if (!sideways && abs(pg_dy) >= DIGITIZER_TWO_EVIDENCE_UNITS) {
+-                            pg_state = PG_OFF; /* a vertical scroll */
+-                        } else if (fb_elapsed32(pg_t0) > DIGITIZER_PAGE_SWIPE_WINDOW_MS) {
+-                            pg_state = PG_OFF; /* a slow sideways scroll */
+-                            if (digitizer_gesture_trace) uprintf("PAGE miss slow dx=%d dy=%d\n", pg_dx, pg_dy);
+-                        } else if (sideways && abs(pg_dx) >= DIGITIZER_PAGE_SWIPE_DISTANCE) {
+-                            pg_state = PG_FIRED;
+-                            coast_v16h = coast_v16v = 0;
+-                            if (digitizer_gesture_trace) uprintf("PAGE %s dx=%d dy=%d t=%lu\n", pg_dx > 0 ? "right" : "left", pg_dx, pg_dy, fb_elapsed32(pg_t0));
++                        if (digitizer_gesture_trace && contacts <= 2 && abs(pg_dx) >= DIGITIZER_PAGE_SWIPE_DISTANCE) uprintf("PAGE miss slow dx=%d dy=%d v=%d\n", pg_dx, pg_dy, (int)pg_speed);
++                    } else if (two_class != TWO_ZOOM && abs(pg_dx) >= DIGITIZER_PAGE_SWIPE_DISTANCE && abs(pg_dx) >= DIGITIZER_PAGE_SWIPE_RATIO * abs(pg_dy) && fabsf(pg_speed) >= DIGITIZER_PAGE_SWIPE_SPEED && (pg_speed > 0) == (pg_dx > 0)) {
++                        const bool right = pg_dx > 0;
++                        pg_state = PG_FIRED;
++                        /* drop the little it scrolled so far, or it would glide on */
++                        scroll_acc_h = scroll_acc_v = 0;
++                        coast_v16h = coast_v16v = 0;
++                        if (pg_quick && right != pg_last_right) {
++                            pg_returned = true;
++                            if (digitizer_gesture_trace) uprintf("PAGE return ignored dx=%d dy=%d\n", pg_dx, pg_dy);
++                        } else {
++                            pg_last_right = right;
++                            if (digitizer_gesture_trace) uprintf("PAGE %s dx=%d dy=%d t=%lu v=%d\n", right ? "right" : "left", pg_dx, pg_dy, fb_elapsed32(pg_t0), (int)pg_speed);
+                             if (force_digitizer_send_mouse_reports || digitizer_send_mouse_reports) {
+-                                digitizer_page_swipe_action(pg_dx > 0 ? DIGITIZER_SWIPE_DIR_RIGHT : DIGITIZER_SWIPE_DIR_LEFT);
++                                digitizer_page_swipe_action(right ? DIGITIZER_SWIPE_DIR_RIGHT : DIGITIZER_SWIPE_DIR_LEFT);
+                             }
+                         }
+                     }
+@@ -1451,9 +1482,8 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+                  * classified: emitting even one click first is what let a
+                  * zoom start out as a scroll. Nothing is lost, the travel
+                  * is still accumulated below on the very next report.
+-                 * Likewise while it could still be a page swipe, and for
+-                 * the rest of one that fired. */
+-                if (!scr_anch && !pinch_lock && !(contacts == 2 && two_class == TWO_UNDECIDED) && pg_state == PG_OFF) {
++                 * Likewise for the rest of a page swipe that fired. */
++                if (!scr_anch && !pinch_lock && !(contacts == 2 && two_class == TWO_UNDECIDED) && pg_state != PG_FIRED) {
+                     const int sdx = cx - sc_cx;
+                     const int sdy = cy - sc_cy;
+                     float     sg  = 1.0f;

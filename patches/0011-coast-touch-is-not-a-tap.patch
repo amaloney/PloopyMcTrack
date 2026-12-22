@@ -1,0 +1,41 @@
+diff --git a/quantum/digitizer_mouse_fallback.c b/quantum/digitizer_mouse_fallback.c
+index f9750c7..100322a 100644
+--- a/quantum/digitizer_mouse_fallback.c
++++ b/quantum/digitizer_mouse_fallback.c
+@@ -606,6 +606,7 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+     static int      contact_start_y    = 0;
+     static int      tap_contacts       = 0;
+     static int      last_contacts      = 0;
++    static bool     caught_coast       = false; /* this touch landed on a coasting page: it stops the page and is no tap */
+     static uint32_t drag_wait_t        = 0; /* drag lock: when the dragging finger lifted */
+     static uint32_t relock_t           = 0; /* drag lock: when a touch resumed the drag; 0 = can no longer be a dropping tap */
+     static uint16_t relock_x = 0, relock_y = 0;
+@@ -951,6 +952,7 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+             down2_set = false;
+             if (contacts != 0) {
+                 /* a new touch cancels any scroll momentum */
++                caught_coast       = scroll_coasting;
+                 scroll_acc_h       = 0;
+                 scroll_acc_v       = 0;
+                 coast_v16h         = 0;
+@@ -989,8 +991,9 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+             }
+             tap_contacts              = MAX(contacts, tap_contacts);
+ 
+-            if (contacts == 0 && fc_used) {
+-                state = None; /* the press already clicked */
++            if (contacts == 0 && (fc_used || caught_coast)) {
++                state = None; /* the press already clicked, or the touch only stopped the page */
++                if (digitizer_gesture_trace && caught_coast) uprintf("TAPJ down tc=%d dur=%lu -> stopped coast\n", tap_contacts, duration);
+             } else if (contacts == 0) {
+                 state              = Tapped;
+                 contact_start_time = timer_read32();
+@@ -1061,7 +1064,7 @@ void digitizer_update_mouse_report(report_digitizer_t *report) {
+                  * promoted to MoveScroll, which used to silently eat the
+                  * tap. Judge at lift, like Apple: brief touch, nothing
+                  * scrolled - it was a right-click tap all along. */
+-                if (prior == MoveScroll && !fc_used && tap_contacts == 2 && !scroll_clicked && pair_t != 0 && fb_elapsed32(pair_t) < DIGITIZER_MOUSE_TAP_SALVAGE_MS && pair_dev2 < (2 * DIGITIZER_MOUSE_TAP_DISTANCE) * (2 * DIGITIZER_MOUSE_TAP_DISTANCE)) {
++                if (prior == MoveScroll && !fc_used && !caught_coast && tap_contacts == 2 && !scroll_clicked && pair_t != 0 && fb_elapsed32(pair_t) < DIGITIZER_MOUSE_TAP_SALVAGE_MS && pair_dev2 < (2 * DIGITIZER_MOUSE_TAP_DISTANCE) * (2 * DIGITIZER_MOUSE_TAP_DISTANCE)) {
+                     state              = Tapped;
+                     contact_start_time = timer_read32();
+                 }

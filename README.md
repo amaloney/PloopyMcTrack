@@ -73,7 +73,12 @@ The patches in [`patches/`](patches) are small fixes to the gesture code. `build
   They used to follow whichever finger the sensor listed first. That finger changes mid-swipe, so swipes went the wrong
   way or not at all. A third finger landing 1 ms before the others no longer cancels the swipe.
 - `0010-page-swipe`: a quick sideways two-finger swipe goes back or forward a page (Cmd+← / Cmd+→), as browsers do on
-  Linux and Windows. Slower sideways movement still scrolls.
+  Linux and Windows.
+- `0011-coast-touch-is-not-a-tap`: touching the pad to stop a page that is still gliding only stops it. Resting two
+  fingers for under about half a second used to right-click.
+- `0012-page-swipe-flick`: speed now tells a page swipe from a sideways scroll. A quick flick goes back or forward, and
+  anything slower scrolls right away. See [Back and forward](#back-and-forward).
+- `0013-zoom-second-look`: a sideways flick where one finger starts late no longer zooms the page.
 
 Every tuning value was set from logs recorded on a real Pavonis, not guessed. The comments in `config.h` give the
 measurements.
@@ -90,7 +95,7 @@ measurements.
 | Scroll acceleration           | none                                | slow = precise, fast = up to 4× further, like a MacBook      |
 | Scroll direction              | macOS setting                       | natural, like a MacBook                                      |
 | Two-finger tap right-click    | needs both fingers to land together | judged at lift, tolerant of staggered fingers                |
-| Two-finger swipe left/right   | —                                   | back / forward a page, as on Linux and Windows               |
+| Two-finger flick left/right   | —                                   | back / forward a page                                        |
 | Three-finger swipe left/right | —                                   | switch Space                                                 |
 | Three-finger swipe up/down    | —                                   | Mission Control / App Exposé                                 |
 | Pinch                         | —                                   | zoom in/out (Cmd + / Cmd −)                                  |
@@ -164,12 +169,21 @@ To go back to stock, use the same five-finger hold, then drag
 | Three-finger tap              | middle click                                                    |
 | Tap, then touch and hold      | drag; lift and touch within 0.6 s to keep dragging, tap to drop |
 | Two-finger drag               | scroll; flick for momentum                                      |
-| Two-finger swipe right/left   | back / forward a page (Cmd+← / Cmd+→)                           |
+| Two-finger flick right/left   | back / forward a page (Cmd+← / Cmd+→)                           |
 | Two-finger pinch              | zoom (Cmd + / Cmd −)                                            |
 | Three-finger swipe left/right | next/previous Space                                             |
 | Three-finger swipe up         | Mission Control                                                 |
 | Three-finger swipe down       | App Exposé                                                      |
 | Five fingers, held 1.5 s      | reboot into bootloader (for flashing)                           |
+
+### Back and forward
+
+Flick two fingers right to go back, left to go forward, anywhere on the pad. Moving them sideways more slowly scrolls.
+
+On Linux the browser knows whether the page can still scroll sideways, and goes back only when it can't. On a Mac the
+trackpad acts as a mouse and is never told what is under the pointer, so it goes by speed. In a recorded session,
+sideways scrolls peaked at 80–100 mm/s and page flicks at 320 mm/s or more; the line is at 200 mm/s. A hard flick over
+a wide table therefore changes the page too. To move the line, set `DIGITIZER_PAGE_SWIPE_SPEED`.
 
 ## Tuning
 
@@ -189,6 +203,7 @@ most likely to change:
 | `DIGITIZER_COAST_FRICTION_PER_MS`   | 3           | momentum runs too long → raise                                    |
 | `DIGITIZER_DRAG_LOCK_MS`            | 600         | drag drops before you touch again → raise; drops too late → lower |
 | `DIGITIZER_MOUSE_SWIPE_DISTANCE`    | 300         | swipes fire by accident → raise                                   |
+| `DIGITIZER_PAGE_SWIPE_SPEED`        | 20000       | sideways scrolls change the page → raise; flicks don't → lower    |
 | `MXT_GAIN`                          | 11 (Ploopy) | dry fingers miss, or two fingers read as one → raise by 1–2       |
 
 ## Build it yourself
@@ -224,8 +239,10 @@ log over USB, and a script on the Mac saves it to a file. The log has three kind
 - Gesture lines: each touch, tap decision and press (`TAPJ ...`, `FRC press ... light=..`), so you can see each touch's
   light level and how hard you pressed. Three-finger gestures log `SWIPE gate` (whether the third finger counted), then
   either `SWIPE left/right/up/down`, or `SWIPE miss` with the distance traveled. Two-finger page swipes log
-  `PAGE left/right`, or `PAGE miss slow` when the sideways movement was too slow and became a scroll. In `ST` lines,
-  `clk=1` means the gesture sent scrolling, not a click.
+  `PAGE left/right` with the speed (`v=`), or `PAGE miss slow` when the movement was too slow and stayed a scroll.
+  `PAGE return ignored` is the hand swinging back right after a flick. In `ST` lines,
+  `clk=1` means the gesture sent scrolling, not a click. `TAPJ ... stopped coast` is a touch that only stopped a
+  gliding page.
 - Host state (`DBG` lines): the USB connection state and which operating system the trackpad thinks it's plugged into.
   They also say whether it's acting as a mouse (`mode=mouse`, what macOS needs) or as a Precision Touchpad (`mode=ptp`,
   which macOS ignores). A line is written whenever any of these changes, and every 10 seconds, with the time the
